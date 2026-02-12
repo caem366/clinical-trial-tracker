@@ -1,0 +1,124 @@
+:root {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --panel: #ffffff;
+  --panel-muted: #f1f5f9;
+  --ink: #0f172a;
+  --ink-soft: #475569;
+  --line: #e2e8f0;
+  --primary-navy: #0f172a;
+  --secondary-navy: #1e293b;
+  --accent: #1d4ed8;
+  --accent-2: #1e293b;
+  --pill-bg: #eff6ff;
+  --shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #020617;
+  --panel: #0f172a;
+  --panel-muted: #1e293b;
+  --ink: #e2e8f0;
+  --ink-soft: #94a3b8;
+  --line: #334155;
+  --primary-navy: #e2e8f0;
+  --secondary-navy: #cbd5e1;
+  --accent: #60a5fa;
+  --accent-2: #93c5fd;
+  --pill-bg: #1e293b;
+  --shadow: 0 12px 28px rgba(2, 6, 23, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+#root {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.app {
+  width: min(1100px, 92vw);
+  margin: 2.5rem auto 4rem;
+}
+
+.hero {
+  margin-bottom: 1.5rem;
+}
+
+.eyebrow {
+  margin: 0;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+h1 {
+  margin: 0.4rem 0;
+  font-size: clamp(1.8rem, 3vw, 2.7rem);
+}
+
+.subtext {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.meta-bar,
+.roadmap {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.meta-bar p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.roadmap h2 {
+  margin: 0 0 0.5rem 0;
+  font-size: 1.2rem;
+}
+
+.roadmap p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+@media (max-width: 768px) {
+  .app {
+    margin: 1.5rem auto 2rem;
+  }
+  
+  h1 {
+    font-size: 1.8rem;
+  }
+}
