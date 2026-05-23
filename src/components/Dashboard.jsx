@@ -1,6 +1,10 @@
 ﻿import { useMemo, useState } from 'react';
+import AnalyticsDashboard from './AnalyticsDashboard';
+import SponsorIntelligence from './SponsorIntelligence';
 import { normalizeTrial } from '../utils/normalizeTrial';
-import { rankTrials } from '../utils/scoring';
+import { normalizeSponsorName } from '../utils/analytics';
+import { parseTrialSearchQuery } from '../utils/queryParser';
+import { isRecruitingTrial, rankTrials } from '../utils/scoring';
 
 const styles = {
   shell: {
@@ -158,7 +162,7 @@ const styles = {
   }
 };
 
-function Dashboard({ onToggleSave, isSaved }) {
+function Dashboard({ onToggleSave, isSaved, savedTrials = [] }) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -166,8 +170,10 @@ function Dashboard({ onToggleSave, isSaved }) {
 
   const [statusFilter, setStatusFilter] = useState('Any');
   const [phaseFilter, setPhaseFilter] = useState('Any');
+  const [sponsorFilter, setSponsorFilter] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
+  const [recruitingOnly, setRecruitingOnly] = useState(false);
   const [sortMode, setSortMode] = useState('relevance');
 
   const [selectedTrial, setSelectedTrial] = useState(null);
@@ -179,8 +185,11 @@ function Dashboard({ onToggleSave, isSaved }) {
         values.add(trial.status);
       }
     });
+    if (statusFilter !== 'Any') {
+      values.add(statusFilter);
+    }
     return ['Any', ...Array.from(values).sort((a, b) => a.localeCompare(b))];
-  }, [results]);
+  }, [results, statusFilter]);
 
   const phaseOptions = useMemo(() => {
     const values = new Set();
@@ -189,16 +198,23 @@ function Dashboard({ onToggleSave, isSaved }) {
         values.add(trial.phase);
       }
     });
+    if (phaseFilter !== 'Any') {
+      values.add(phaseFilter);
+    }
     return ['Any', ...Array.from(values).sort((a, b) => a.localeCompare(b))];
-  }, [results]);
+  }, [results, phaseFilter]);
 
   const filteredTrials = useMemo(() => {
+    const normalizedSponsor = normalizeSponsorName(sponsorFilter);
     const normalizedCountry = countryFilter.trim().toLowerCase();
     const normalizedCity = cityFilter.trim().toLowerCase();
 
     return results.filter((trial) => {
       const statusMatch = statusFilter === 'Any' || trial.status === statusFilter;
       const phaseMatch = phaseFilter === 'Any' || trial.phase === phaseFilter;
+      const sponsorMatch =
+        !normalizedSponsor || normalizeSponsorName(trial.sponsor).includes(normalizedSponsor);
+      const recruitingMatch = !recruitingOnly || isRecruitingTrial(trial);
 
       const countryMatch =
         !normalizedCountry ||
@@ -208,9 +224,9 @@ function Dashboard({ onToggleSave, isSaved }) {
         !normalizedCity ||
         trial.locations.some((loc) => String(loc.city || '').toLowerCase().includes(normalizedCity));
 
-      return statusMatch && phaseMatch && countryMatch && cityMatch;
+      return statusMatch && phaseMatch && sponsorMatch && recruitingMatch && countryMatch && cityMatch;
     });
-  }, [results, statusFilter, phaseFilter, countryFilter, cityFilter]);
+  }, [results, statusFilter, phaseFilter, sponsorFilter, recruitingOnly, countryFilter, cityFilter]);
 
   const rankedOrSorted = useMemo(() => {
     if (sortMode === 'relevance') {
@@ -219,7 +235,7 @@ function Dashboard({ onToggleSave, isSaved }) {
         preferredPhase: phaseFilter,
         country: countryFilter,
         city: cityFilter,
-        preferRecruiting: true
+        preferRecruiting: recruitingOnly
       };
 
       return rankTrials(filteredTrials, prefs).map((entry) => ({
@@ -237,14 +253,32 @@ function Dashboard({ onToggleSave, isSaved }) {
       }
       return String(a.nctId || '').localeCompare(String(b.nctId || ''));
     });
-  }, [sortMode, filteredTrials, query, phaseFilter, countryFilter, cityFilter]);
+  }, [sortMode, filteredTrials, query, phaseFilter, countryFilter, cityFilter, recruitingOnly]);
+
+  const analyticsTrials = useMemo(() => {
+    const byNctId = new Map();
+
+    [...savedTrials, ...rankedOrSorted].forEach((trial) => {
+      const key = trial?.nctId || trial?.title;
+      if (!key || byNctId.has(key)) {
+        return;
+      }
+      byNctId.set(key, trial);
+    });
+
+    return Array.from(byNctId.values());
+  }, [savedTrials, rankedOrSorted]);
 
   const onSearch = async (event) => {
     event.preventDefault();
 
     const cleanQuery = query.trim();
-    if (!cleanQuery) {
-      setError('Enter a search query to find studies.');
+    const parsedQuery = parseTrialSearchQuery(cleanQuery);
+    const effectiveCondition = parsedQuery.condition || (parsedQuery.hasStructuredFilters ? '' : cleanQuery);
+    const effectiveSponsor = parsedQuery.sponsor || sponsorFilter.trim();
+
+    if (!cleanQuery && !effectiveSponsor) {
+      setError('Enter a search query or sponsor name to find studies.');
       return;
     }
 
@@ -253,7 +287,12 @@ function Dashboard({ onToggleSave, isSaved }) {
 
     try {
       const url = new URL('https://clinicaltrials.gov/api/v2/studies');
-      url.searchParams.set('query.term', cleanQuery);
+      if (effectiveCondition) {
+        url.searchParams.set(parsedQuery.hasStructuredFilters ? 'query.cond' : 'query.term', effectiveCondition);
+      }
+      if (effectiveSponsor) {
+        url.searchParams.set('query.spons', effectiveSponsor);
+      }
       url.searchParams.set('pageSize', '100');
 
       const response = await fetch(url.toString(), {
@@ -267,6 +306,19 @@ function Dashboard({ onToggleSave, isSaved }) {
       const payload = await response.json();
       const studies = Array.isArray(payload?.studies) ? payload.studies : [];
       setResults(studies.map((study) => normalizeTrial(study)));
+
+      if (parsedQuery.phase) {
+        setPhaseFilter(parsedQuery.phase);
+      }
+      if (parsedQuery.status) {
+        setStatusFilter(parsedQuery.status);
+      }
+      if (parsedQuery.sponsor) {
+        setSponsorFilter(parsedQuery.sponsor);
+      }
+      if (parsedQuery.country) {
+        setCountryFilter(parsedQuery.country);
+      }
     } catch (fetchError) {
       console.error(fetchError);
       setError('Unable to fetch trial data right now.');
@@ -325,6 +377,17 @@ function Dashboard({ onToggleSave, isSaved }) {
             </label>
 
             <label>
+              <span className="saved-meta">Sponsor</span>
+              <input
+                style={styles.input}
+                type="text"
+                value={sponsorFilter}
+                onChange={(event) => setSponsorFilter(event.target.value)}
+                placeholder="Pfizer, Novartis, Moderna"
+              />
+            </label>
+
+            <label>
               <span className="saved-meta">Country</span>
               <input
                 style={styles.input}
@@ -344,6 +407,18 @@ function Dashboard({ onToggleSave, isSaved }) {
                 onChange={(event) => setCityFilter(event.target.value)}
                 placeholder="Boston"
               />
+            </label>
+
+            <label className="relevance-toggle">
+              <input
+                type="checkbox"
+                checked={recruitingOnly}
+                onChange={(event) => setRecruitingOnly(event.target.checked)}
+              />
+              <span>
+                Recruiting only
+                <small>Filter to recruiting trials and add +20 to relevance score</small>
+              </span>
             </label>
           </div>
 
@@ -380,6 +455,9 @@ function Dashboard({ onToggleSave, isSaved }) {
         {error ? <p className="auth-error" style={{ marginTop: '0.7rem' }}>{error}</p> : null}
       </section>
 
+      <AnalyticsDashboard trials={analyticsTrials} />
+      <SponsorIntelligence trials={results} sponsorQuery={sponsorFilter} />
+
       <section style={styles.cards} aria-label="Trial results">
         {rankedOrSorted.length === 0 ? (
           <article style={styles.panel}>
@@ -407,7 +485,14 @@ function Dashboard({ onToggleSave, isSaved }) {
                 <p style={styles.summary}>{truncated}</p>
 
                 {sortMode === 'relevance' ? (
-                  <p style={styles.meta}>Score: {trial._score} | {trial._reasons?.join(', ') || 'No direct matches'}</p>
+                  <div className="score-row" aria-label={`Match score ${trial._score}`}>
+                    <span className="score-pill">{trial._score}</span>
+                    <div className="score-reasons">
+                      {(trial._reasons?.length ? trial._reasons : ['No direct matches']).map((reason) => (
+                        <span key={reason}>{reason}</span>
+                      ))}
+                    </div>
+                  </div>
                 ) : (
                   <p style={styles.meta}>Updated: {trial.lastUpdated || 'Unknown'}</p>
                 )}

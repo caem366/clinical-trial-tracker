@@ -24,14 +24,22 @@
  * //   trial,
  * //   score: 100,
  * //   reasons: [
- * //     'Keyword match',
- * //     'Recruiting status preferred',
- * //     'Preferred phase match',
- * //     'Country match',
- * //     'City match'
+ * //     '+40 keyword match',
+ * //     '+20 recruiting',
+ * //     '+20 phase match',
+ * //     '+10 country match',
+ * //     '+10 city match'
  * //   ]
  * // }
  */
+export const SCORE_WEIGHTS = {
+  keyword: 40,
+  recruiting: 20,
+  phase: 20,
+  country: 10,
+  city: 10
+};
+
 export function scoreTrial(trial, prefs = {}) {
   const safeTrial = trial ?? {};
   const safePrefs = prefs ?? {};
@@ -56,28 +64,28 @@ export function scoreTrial(trial, prefs = {}) {
   const reasons = [];
 
   if (keywords.length > 0 && hasKeywordMatch(keywords, title, conditions)) {
-    score += 40;
-    reasons.push('Keyword match');
+    score += SCORE_WEIGHTS.keyword;
+    reasons.push(`+${SCORE_WEIGHTS.keyword} keyword match`);
   }
 
-  if (preferRecruiting && status.includes('recruiting')) {
-    score += 20;
-    reasons.push('Recruiting status preferred');
+  if (preferRecruiting && isRecruitingStatus(status)) {
+    score += SCORE_WEIGHTS.recruiting;
+    reasons.push(`+${SCORE_WEIGHTS.recruiting} recruiting`);
   }
 
   if (preferredPhase && preferredPhase !== 'any' && phase === preferredPhase) {
-    score += 15;
-    reasons.push('Preferred phase match');
+    score += SCORE_WEIGHTS.phase;
+    reasons.push(`+${SCORE_WEIGHTS.phase} phase match`);
   }
 
   if (prefCountry && hasCountryMatch(locations, prefCountry)) {
-    score += 15;
-    reasons.push('Country match');
+    score += SCORE_WEIGHTS.country;
+    reasons.push(`+${SCORE_WEIGHTS.country} country match`);
   }
 
   if (prefCity && hasCityMatch(locations, prefCity)) {
-    score += 10;
-    reasons.push('City match');
+    score += SCORE_WEIGHTS.city;
+    reasons.push(`+${SCORE_WEIGHTS.city} city match`);
   }
 
   return {
@@ -132,6 +140,14 @@ function hasCountryMatch(locations, country) {
 
 function hasCityMatch(locations, city) {
   return locations.some((location) => toText(location?.city).includes(city));
+}
+
+export function isRecruitingTrial(trial) {
+  return isRecruitingStatus(toText(trial?.status));
+}
+
+function isRecruitingStatus(status) {
+  return status.includes('recruiting') && !status.includes('not yet');
 }
 
 function toText(value) {

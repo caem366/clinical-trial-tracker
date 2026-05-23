@@ -1,6 +1,16 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import ComparisonTable from './components/ComparisonTable';
 import Dashboard from './components/Dashboard';
+import WatchlistDiffs from './components/WatchlistDiffs';
+import {
+  canUseFirebaseWatchlist,
+  deleteWatchlistTrial,
+  getSavedWatchlist,
+  saveWatchlistTrial,
+  updateWatchlistTrial
+} from './services/watchlistService';
+import { compareTrialSnapshots, createTrialSnapshot, hasSnapshotChanges } from './utils/trialSnapshot';
 import './App.css';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -29,7 +39,8 @@ function App() {
   const [latestStats, setLatestStats] = useState({ total: 0, recruiting: 0 });
   const [accountPrefs, setAccountPrefs] = useState({
     emailNotifications: false,
-    darkMode: false
+    darkMode: false,
+    notificationEmail: ''
   });
   const [profileForm, setProfileForm] = useState({
     fullName: '',
@@ -42,9 +53,22 @@ function App() {
   const [selectedFavorite, setSelectedFavorite] = useState(null);
   const [favoriteSummaryLoadingId, setFavoriteSummaryLoadingId] = useState('');
   const [favoriteSummaryError, setFavoriteSummaryError] = useState('');
+  const [updateCheckLoadingId, setUpdateCheckLoadingId] = useState('');
+  const [updateCheckAllLoading, setUpdateCheckAllLoading] = useState(false);
+  const [updateCheckNotice, setUpdateCheckNotice] = useState('');
+  const [selectedComparisonIds, setSelectedComparisonIds] = useState([]);
+  const [comparisonLoadingIds, setComparisonLoadingIds] = useState([]);
 
   const savedTrialsCount = Object.keys(savedTrials).length;
   const savedTrialsList = useMemo(() => Object.values(savedTrials), [savedTrials]);
+  const updatedSavedTrials = useMemo(
+    () => savedTrialsList.filter((trial) => trial.hasUpdate),
+    [savedTrialsList]
+  );
+  const selectedComparisonTrials = useMemo(
+    () => selectedComparisonIds.map((nctId) => savedTrials[nctId]).filter(Boolean),
+    [selectedComparisonIds, savedTrials]
+  );
 
   const userId = session?.user?.id || 'anonymous';
   const savedKey = `ctt_saved_trials_${userId}`;
@@ -86,20 +110,113 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const nextSaved = readJSON(savedKey, {});
     const nextRecent = readJSON(recentKey, []);
     const nextPrefs = readJSON(prefsKey, {
       emailNotifications: false,
-      darkMode: false
+      darkMode: false,
+      notificationEmail: ''
     });
-    setSavedTrials(nextSaved);
     setRecentSearches(nextRecent);
     setAccountPrefs(nextPrefs);
   }, [savedKey, recentKey, prefsKey]);
 
   useEffect(() => {
-    writeJSON(savedKey, savedTrials);
+    let cancelled = false;
+
+    if (canUseFirebaseWatchlist() && session?.user?.id) {
+      getSavedWatchlist(userId)
+        .then((records) => {
+          if (!cancelled) {
+            setSavedTrials(records);
+          }
+        })
+        .catch((error) => {
+          console.error(error);
+          if (!cancelled) {
+            setFavoriteSummaryError('Could not load Firebase watchlist. Showing local saved trials.');
+            setSavedTrials(readJSON(savedKey, {}));
+          }
+        });
+    } else {
+      setSavedTrials(readJSON(savedKey, {}));
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [savedKey, session?.user?.id, userId]);
+
+  useEffect(() => {
+    if (!canUseFirebaseWatchlist()) {
+      writeJSON(savedKey, savedTrials);
+    }
   }, [savedKey, savedTrials]);
+
+  useEffect(() => {
+    setSelectedComparisonIds((previous) => previous.filter((nctId) => Boolean(savedTrials[nctId])));
+  }, [savedTrials]);
+
+  useEffect(() => {
+    if (activeView !== 'compare' || selectedComparisonIds.length === 0) {
+      return;
+    }
+
+    const missingIds = selectedComparisonIds.filter((nctId) => {
+      const trial = savedTrials[nctId];
+      return trial?.nctId && trial.nctId !== 'Unavailable' && needsComparisonHydration(trial);
+    });
+
+    if (missingIds.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    setComparisonLoadingIds(missingIds);
+
+    Promise.all(
+      missingIds.map((nctId) =>
+        fetchTrialByNctId(nctId)
+          .then((study) => (study ? buildSavedTrialRecord(study) : null))
+          .then((latest) => ({ nctId, latest }))
+          .catch((error) => {
+            console.error(error);
+            return { nctId, latest: null };
+          })
+      )
+    ).then((results) => {
+      if (cancelled) {
+        return;
+      }
+
+      setSavedTrials((previous) => {
+        const next = { ...previous };
+        let changed = false;
+
+        results.forEach(({ nctId, latest }) => {
+          if (!latest || !next[nctId]) {
+            return;
+          }
+
+          changed = true;
+          next[nctId] = {
+            ...next[nctId],
+            ...latest,
+            lastCheckedAt: next[nctId].lastCheckedAt,
+            hasUpdate: next[nctId].hasUpdate,
+            updateReason: next[nctId].updateReason
+          };
+        });
+
+        return changed ? next : previous;
+      });
+
+      setComparisonLoadingIds([]);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, selectedComparisonIds, savedTrials]);
 
   useEffect(() => {
     writeJSON(recentKey, recentSearches);
@@ -112,6 +229,17 @@ function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', accountPrefs.darkMode ? 'dark' : 'light');
   }, [accountPrefs.darkMode]);
+
+  useEffect(() => {
+    const email = session?.user?.email || '';
+    if (!email) {
+      return;
+    }
+
+    setAccountPrefs((previous) =>
+      previous.notificationEmail ? previous : { ...previous, notificationEmail: email }
+    );
+  }, [session?.user?.email]);
 
   useEffect(() => {
     if (!session?.user) {
@@ -300,23 +428,41 @@ function App() {
     setAuthNotice('');
   };
 
-  const toggleSaveTrial = (trial) => {
+  const toggleSaveTrial = async (trial) => {
     const nctId = trial.protocolSection?.identificationModule?.nctId;
     if (!nctId) {
       return;
     }
 
-    setSavedTrials((previous) => {
-      const next = { ...previous };
+    setFavoriteSummaryError('');
 
-      if (next[nctId]) {
-        delete next[nctId];
-      } else {
-        next[nctId] = buildSavedTrialRecord(trial);
+    try {
+      if (savedTrials[nctId]) {
+        if (canUseFirebaseWatchlist() && session?.user?.id) {
+          await deleteWatchlistTrial(userId, nctId);
+        }
+
+        setSavedTrials((previous) => {
+          const next = { ...previous };
+          delete next[nctId];
+          return next;
+        });
+        return;
       }
 
-      return next;
-    });
+      const record = buildSavedTrialRecord(trial);
+      if (canUseFirebaseWatchlist() && session?.user?.id) {
+        await saveWatchlistTrial(userId, record);
+      }
+
+      setSavedTrials((previous) => ({
+        ...previous,
+        [nctId]: record
+      }));
+    } catch (error) {
+      console.error(error);
+      setFavoriteSummaryError('Could not update the saved watchlist.');
+    }
   };
 
   const isSavedTrial = (trial) => {
@@ -324,15 +470,40 @@ function App() {
     return Boolean(nctId && savedTrials[nctId]);
   };
 
-  const deleteSavedTrial = (nctId) => {
-    setSavedTrials((previous) => {
-      if (!previous[nctId]) {
+  const deleteSavedTrial = async (nctId) => {
+    setFavoriteSummaryError('');
+
+    try {
+      if (canUseFirebaseWatchlist() && session?.user?.id) {
+        await deleteWatchlistTrial(userId, nctId);
+      }
+
+      setSavedTrials((previous) => {
+        if (!previous[nctId]) {
+          return previous;
+        }
+
+        const next = { ...previous };
+        delete next[nctId];
+        return next;
+      });
+    } catch (error) {
+      console.error(error);
+      setFavoriteSummaryError('Could not delete the saved trial.');
+    }
+  };
+
+  const toggleComparisonTrial = (nctId) => {
+    setSelectedComparisonIds((previous) => {
+      if (previous.includes(nctId)) {
+        return previous.filter((id) => id !== nctId);
+      }
+
+      if (previous.length >= 3) {
         return previous;
       }
 
-      const next = { ...previous };
-      delete next[nctId];
-      return next;
+      return [...previous, nctId];
     });
   };
 
@@ -374,6 +545,140 @@ function App() {
     } finally {
       setFavoriteSummaryLoadingId('');
     }
+  };
+
+  const refreshSavedTrialUpdate = async (trial) => {
+    if (!trial?.nctId || trial.nctId === 'Unavailable') {
+      return { hasUpdate: false, trial: null };
+    }
+
+    setFavoriteSummaryError('');
+    setUpdateCheckLoadingId(trial.nctId);
+
+    try {
+      const study = await fetchTrialByNctId(trial.nctId);
+      if (!study) {
+        throw new Error('Study not found');
+      }
+
+      const latest = buildSavedTrialRecord(study);
+      const previousSnapshot = trial.snapshot || createTrialSnapshot(trial);
+      const currentSnapshot = createTrialSnapshot(study);
+      const updateDifferences = compareTrialSnapshots(previousSnapshot, currentSnapshot);
+      const hasUpdate = hasSnapshotChanges(updateDifferences);
+      const reason = hasUpdate
+        ? updateDifferences
+            .map((difference) => `${difference.label}: ${difference.previous} -> ${difference.current}`)
+            .join(' | ')
+        : 'No trial changes detected';
+      const checkedAt = new Date().toISOString();
+      const updatedTrial = {
+        ...trial,
+        ...latest,
+        snapshot: currentSnapshot,
+        previousSnapshot,
+        lastCheckedAt: checkedAt,
+        hasUpdate,
+        updateReason: reason,
+        updateDifferences
+      };
+
+      if (canUseFirebaseWatchlist() && session?.user?.id) {
+        await updateWatchlistTrial(userId, trial.nctId, updatedTrial);
+      }
+
+      setSavedTrials((previous) => {
+        const current = previous[trial.nctId];
+        if (!current) {
+          return previous;
+        }
+
+        return {
+          ...previous,
+          [trial.nctId]: {
+            ...current,
+            ...updatedTrial
+          }
+        };
+      });
+
+      setSelectedFavorite((previous) => {
+        if (previous?.nctId !== trial.nctId) {
+          return previous;
+        }
+
+        return {
+          ...previous,
+          ...updatedTrial
+        };
+      });
+
+      return {
+        hasUpdate,
+        trial: updatedTrial
+      };
+    } catch (error) {
+      console.error(error);
+      setFavoriteSummaryError('Could not check updates for this trial.');
+      return { hasUpdate: false, trial: null };
+    } finally {
+      setUpdateCheckLoadingId('');
+    }
+  };
+
+  const sendTrialUpdateEmailReport = (trialsForEmail) => {
+    const targetEmail = (accountPrefs.notificationEmail || session?.user?.email || '').trim();
+    if (!targetEmail) {
+      setUpdateCheckNotice('Add a notification email in Account before sending update emails.');
+      return;
+    }
+
+    const candidates = Array.isArray(trialsForEmail) ? trialsForEmail : [];
+    const changed = candidates.filter((trial) => trial?.hasUpdate);
+    if (changed.length === 0) {
+      setUpdateCheckNotice('No trial updates to include in email.');
+      return;
+    }
+
+    const { subject, body } = buildEmailUpdateDraft(changed);
+    const mailto = `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.href = mailto;
+    setUpdateCheckNotice(`Opened email draft for ${changed.length} trial update${changed.length === 1 ? '' : 's'}.`);
+  };
+
+  const checkAllSavedTrialUpdates = async () => {
+    const trialsToCheck = Object.values(savedTrials).filter(
+      (trial) => trial?.nctId && trial.nctId !== 'Unavailable'
+    );
+    if (trialsToCheck.length === 0) {
+      setUpdateCheckNotice('No saved trials available to check.');
+      return;
+    }
+
+    setUpdateCheckAllLoading(true);
+    setUpdateCheckNotice('');
+
+    let updatedCount = 0;
+    const changedTrials = [];
+    for (const trial of trialsToCheck) {
+      const result = await refreshSavedTrialUpdate(trial);
+      if (result.hasUpdate) {
+        updatedCount += 1;
+        changedTrials.push(result.trial);
+      }
+    }
+
+    setUpdateCheckNotice(
+      updatedCount > 0
+        ? `${updatedCount} saved trial${updatedCount === 1 ? '' : 's'} updated.`
+        : 'All saved trials are up to date.'
+    );
+
+    if (updatedCount > 0 && accountPrefs.emailNotifications) {
+      sendTrialUpdateEmailReport(changedTrials);
+    }
+
+    setUpdateCheckAllLoading(false);
   };
 
   const updateProfile = async (event) => {
@@ -528,6 +833,7 @@ function App() {
           <button type="button" className={navClass(activeView, 'home')} onClick={() => setActiveView('home')}>Home</button>
           <button type="button" className={navClass(activeView, 'search')} onClick={() => setActiveView('search')}>Search</button>
           <button type="button" className={navClass(activeView, 'favorites')} onClick={() => setActiveView('favorites')}>Favorites</button>
+          <button type="button" className={navClass(activeView, 'compare')} onClick={() => setActiveView('compare')}>Compare</button>
           <button
             type="button"
             className={navClass(activeView, 'account')}
@@ -559,12 +865,33 @@ function App() {
         ) : null}
 
         {activeView === 'search' ? (
-          <Dashboard onToggleSave={toggleSaveTrial} isSaved={isSavedTrial} />
+          <Dashboard onToggleSave={toggleSaveTrial} isSaved={isSavedTrial} savedTrials={savedTrialsList} />
         ) : null}
 
         {activeView === 'favorites' ? (
           <section className="favorites-panel" aria-label="Saved trials">
-            <h2>Saved Trials</h2>
+            <div className="favorites-head">
+              <h2>Saved Trials</h2>
+              <div className="favorites-head-actions">
+                <button
+                  type="button"
+                  className="delete-btn"
+                  onClick={() => sendTrialUpdateEmailReport(updatedSavedTrials)}
+                  disabled={updatedSavedTrials.length === 0}
+                >
+                  Email update report
+                </button>
+                <button
+                  type="button"
+                  className="delete-btn"
+                  onClick={checkAllSavedTrialUpdates}
+                  disabled={updateCheckAllLoading}
+                >
+                  {updateCheckAllLoading ? 'Checking updates...' : 'Check all updates'}
+                </button>
+              </div>
+            </div>
+            {updateCheckNotice ? <p className="saved-meta">{updateCheckNotice}</p> : null}
             {savedTrialsList.length === 0 ? (
               <p className="empty-inline">No saved trials yet.</p>
             ) : (
@@ -585,10 +912,28 @@ function App() {
                   >
                     <div>
                       <p className="saved-title">{trial.title}</p>
-                      <p className="saved-meta">{trial.nctId} · {trial.status}</p>
+                      <p className="saved-meta">
+                        {trial.nctId} · {trial.status}
+                        {trial.hasUpdate ? (
+                          <span className="update-badge">
+                            {trial.updateDifferences?.length || 1} update{trial.updateDifferences?.length === 1 ? '' : 's'}
+                          </span>
+                        ) : null}
+                      </p>
                     </div>
                     <div className="saved-actions">
                       <a href={trial.link} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>Open</a>
+                      <button
+                        type="button"
+                        className="delete-btn"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          refreshSavedTrialUpdate(trial);
+                        }}
+                        disabled={updateCheckLoadingId === trial.nctId || updateCheckAllLoading}
+                      >
+                        {updateCheckLoadingId === trial.nctId ? 'Checking...' : 'Check for Updates'}
+                      </button>
                       <button
                         type="button"
                         className="delete-btn"
@@ -625,6 +970,8 @@ function App() {
                     <p><strong>Sponsor:</strong> {selectedFavorite.sponsor || 'Not listed'}</p>
                     <p><strong>Phase:</strong> {selectedFavorite.phase || 'Not listed'}</p>
                     <p><strong>Location:</strong> {selectedFavorite.location || 'Not listed'}</p>
+                    <p><strong>Last updated:</strong> {selectedFavorite.lastUpdated || 'Unknown'}</p>
+                    <p><strong>Last checked:</strong> {formatSavedTime(selectedFavorite.lastCheckedAt)}</p>
                   </div>
 
                   <div className="fav-details-block">
@@ -637,6 +984,12 @@ function App() {
                     {favoriteSummaryError && favoriteSummaryLoadingId !== selectedFavorite.nctId ? (
                       <p className="auth-error">{favoriteSummaryError}</p>
                     ) : null}
+                    {selectedFavorite.updateReason ? (
+                      <p className={selectedFavorite.hasUpdate ? 'update-text' : 'saved-meta'}>
+                        {selectedFavorite.updateReason}
+                      </p>
+                    ) : null}
+                    <WatchlistDiffs differences={selectedFavorite.updateDifferences} />
                   </div>
 
                   <a href={selectedFavorite.link} target="_blank" rel="noreferrer">Open on ClinicalTrials.gov</a>
@@ -649,6 +1002,50 @@ function App() {
                 />
               </section>
             ) : null}
+          </section>
+        ) : null}
+
+        {activeView === 'compare' ? (
+          <section className="favorites-panel comparison-panel" aria-label="Compare saved trials">
+            <div className="favorites-head">
+              <div>
+                <h2>Trial Comparison</h2>
+                <p className="saved-meta">Select up to 3 saved trials for side-by-side analysis.</p>
+              </div>
+              <span className="comparison-count">{selectedComparisonIds.length}/3 selected</span>
+            </div>
+
+            {savedTrialsList.length === 0 ? (
+              <p className="empty-inline">Save trials before building a comparison.</p>
+            ) : (
+              <div className="comparison-picker">
+                {savedTrialsList.map((trial) => {
+                  const checked = selectedComparisonIds.includes(trial.nctId);
+                  const disabled = !checked && selectedComparisonIds.length >= 3;
+
+                  return (
+                    <label className="comparison-option" key={trial.nctId}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={() => toggleComparisonTrial(trial.nctId)}
+                      />
+                      <span>
+                        <strong>{trial.title}</strong>
+                        <small>{trial.nctId} · {trial.status || 'Status unknown'}</small>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {comparisonLoadingIds.length > 0 ? (
+              <p className="saved-meta">Loading missing comparison fields...</p>
+            ) : null}
+
+            <ComparisonTable trials={selectedComparisonTrials} />
           </section>
         ) : null}
 
@@ -715,7 +1112,7 @@ function App() {
               <div className="toggle-item">
                 <span>
                   Email notifications
-                  <small>Future idea</small>
+                  <small>Send draft emails for detected trial changes</small>
                 </span>
                 <label className="toggle-switch" aria-label="Toggle email notifications">
                   <input
@@ -731,6 +1128,21 @@ function App() {
                   <span className="toggle-slider" />
                 </label>
               </div>
+
+              <label className="profile-field account-inline-field">
+                <span>Notification email</span>
+                <input
+                  type="email"
+                  value={accountPrefs.notificationEmail || ''}
+                  onChange={(event) =>
+                    setAccountPrefs((previous) => ({
+                      ...previous,
+                      notificationEmail: event.target.value
+                    }))
+                  }
+                  placeholder="name@company.com"
+                />
+              </label>
 
               <div className="toggle-item">
                 <span>
@@ -1043,6 +1455,7 @@ function buildSavedTrialRecord(trial) {
   const statusModule = trial.protocolSection?.statusModule || {};
   const sponsorModule = trial.protocolSection?.sponsorCollaboratorsModule || {};
   const designModule = trial.protocolSection?.designModule || {};
+  const designInfo = trial.protocolSection?.designModule?.designInfo || {};
   const locations = trial.protocolSection?.contactsLocationsModule?.locations || [];
   const nctId = identification.nctId || 'Unavailable';
   const firstLocation = locations[0];
@@ -1056,13 +1469,36 @@ function buildSavedTrialRecord(trial) {
     status: statusModule.overallStatus || 'Status unknown',
     sponsor: sponsorModule.leadSponsor?.name || '',
     phase: (designModule.phases || []).join(', '),
+    enrollment: designInfo.enrollmentInfo?.count
+      ? `${designInfo.enrollmentInfo.count}${designInfo.enrollmentInfo.type ? ` ${designInfo.enrollmentInfo.type}` : ''}`
+      : '',
     summary: extractStudySummary(trial),
     location: locationDisplay,
+    locations: locations.map((location) => ({
+      city: location?.city || '',
+      state: location?.state || location?.stateName || '',
+      country: location?.country || ''
+    })),
+    lastUpdated: statusModule.lastUpdatePostDateStruct?.date || '',
+    snapshot: createTrialSnapshot(trial),
+    previousSnapshot: null,
+    lastCheckedAt: '',
+    hasUpdate: false,
+    updateReason: '',
+    updateDifferences: [],
     link:
       nctId === 'Unavailable'
         ? 'https://clinicaltrials.gov'
         : `https://clinicaltrials.gov/study/${encodeURIComponent(nctId)}`
   };
+}
+
+function normalizeStatusText(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function needsComparisonHydration(trial) {
+  return !trial?.enrollment || !Array.isArray(trial?.locations);
 }
 
 function extractStudySummary(trial) {
@@ -1103,6 +1539,44 @@ function formatMemberSince(value) {
     month: 'short',
     day: 'numeric'
   });
+}
+
+function formatSavedTime(value) {
+  if (!value) {
+    return 'Not checked yet';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return 'Not checked yet';
+  }
+
+  return date.toLocaleString();
+}
+
+function buildEmailUpdateDraft(trials) {
+  const now = new Date().toLocaleString();
+  const subject = `Clinical Trial Updates (${trials.length})`;
+  const lines = [
+    `Trial update report generated ${now}.`,
+    '',
+    ...trials.map((trial, index) => {
+      const parts = [
+        `${index + 1}. ${trial.title || 'Untitled trial'}`,
+        `NCT ID: ${trial.nctId || 'Unavailable'}`,
+        `Status: ${trial.status || 'Unknown'}`,
+        `Last Updated: ${trial.lastUpdated || 'Unknown'}`,
+        `Reason: ${trial.updateReason || 'Change detected'}`,
+        `Link: ${trial.link || 'https://clinicaltrials.gov'}`
+      ];
+      return parts.join('\n');
+    })
+  ];
+
+  return {
+    subject,
+    body: lines.join('\n\n')
+  };
 }
 
 function PublicLanding({
