@@ -1,68 +1,172 @@
-﻿# Clinical Trial Tracker
+# Clinical Trial Tracker
 
-A lightweight web app to search clinical trials by condition and filter by city/country.
+Clinical Trial Tracker, branded in the app as TrialFinder, is a React web app for finding, saving, comparing, and monitoring clinical trials from ClinicalTrials.gov.
 
 ## Features
-- Search by condition (required)
-- Filter by location (country and/or city)
-- View trial details:
-  - Overall status
-  - Brief summary
-  - NCT ID
-- Direct link to each trial on ClinicalTrials.gov
-- Sticky details panel with card-based results
-- Navigation tabs: Search, Favorites, Profile
-- Real authentication via Supabase Google OAuth
 
-## Run locally
-1. Copy `.env.example` to `.env`.
-2. Fill in:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-3. Run `npm install`.
-4. Run `npm run dev`.
+- Search ClinicalTrials.gov API v2 by condition, keyword, sponsor, status, phase, country, city, and recruiting state.
+- Parse natural search phrases such as phase, sponsor, country, and recruiting filters.
+- Rank results by relevance using condition keywords, recruiting status, phase, country, and city matches.
+- View trial details including NCT ID, title, sponsor, phase, status, enrollment, summary, locations, and update dates.
+- Save trials to a personal watchlist.
+- Compare up to three saved trials side by side.
+- Detect saved-trial changes with snapshot comparison.
+- Review dashboard analytics and sponsor intelligence.
+- Manage profile settings, notification email, email update preference, and dark mode.
+- Authenticate with Supabase email/password or Google OAuth.
+- Store watchlists in Firebase Firestore when configured, with localStorage fallback.
 
-## Supabase auth setup
+## Tech Stack
+
+- React 18 + Vite
+- Supabase Auth
+- Firebase Firestore for watchlist storage
+- Optional Express + MongoDB API scaffold
+- Supabase Edge Function scaffold for automated email updates
+- Recharts for analytics
+- ClinicalTrials.gov API v2 as the trial data source
+
+## Project Structure
+
+```text
+src/
+  App.jsx                         Main authenticated app shell and core workflows
+  components/                     Search, results, dashboard, comparison, analytics UI
+  services/                       Firebase and watchlist persistence
+  utils/                          Trial normalization, query parsing, scoring, snapshots
+server/
+  server.js                       Express API entry point
+  routes/                         Saved trial and trial snapshot routes
+  models/                         Mongoose models
+supabase/
+  migrations/                     Database schema for email-update scaffold
+  functions/trial-update-worker/  Scheduled worker for update emails
+```
+
+## Environment
+
+Copy `.env.example` to `.env` and configure the services you want to use.
+
+Required for Supabase auth:
+
+```text
+VITE_SUPABASE_URL=
+VITE_SUPABASE_ANON_KEY=
+```
+
+Optional Firebase watchlist storage:
+
+```text
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_MESSAGING_SENDER_ID=
+VITE_FIREBASE_APP_ID=
+```
+
+Optional Express/MongoDB backend:
+
+```text
+MONGODB_URI=
+MONGODB_DB_NAME=clinical_trial_tracker
+PORT=5000
+CLIENT_ORIGIN=http://localhost:5173
+```
+
+Optional Supabase email worker:
+
+```text
+SUPABASE_SERVICE_ROLE_KEY=
+RESEND_API_KEY=
+EMAIL_FROM="Trial Tracker <updates@yourdomain.com>"
+```
+
+## Run Locally
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the Vite frontend:
+
+```bash
+npm run dev
+```
+
+Start the optional Express API:
+
+```bash
+npm run server
+```
+
+Build for production:
+
+```bash
+npm run build
+```
+
+Preview the production build:
+
+```bash
+npm run preview
+```
+
+## Supabase Auth Setup
+
 1. Create a Supabase project.
-2. In Supabase Dashboard, go to **Project Settings -> API**.
-3. Copy:
-   - Project URL
-   - `anon` public key
-4. In Supabase Dashboard, go to **Authentication -> Providers -> Google** and enable Google.
-5. Configure Google OAuth credentials and add your app URL as redirect URI.
-6. Put URL + anon key in `.env` and run the app.
-7. Sign in with **Continue with Google**.
+2. Go to **Project Settings -> API**.
+3. Copy the project URL and anon public key into `.env`.
+4. Enable email/password auth if you want email login.
+5. Go to **Authentication -> Providers -> Google** and enable Google OAuth if needed.
+6. Configure Google OAuth credentials and add your local or deployed app URL as a redirect URL.
 
-Notes:
-- Favorites are stored locally per authenticated email for now.
+## Data Source
 
-## Data source
-ClinicalTrials.gov API v2:
-- Endpoint: `https://clinicaltrials.gov/api/v2/studies`
-- Query currently uses `query.cond`
+Trial search uses ClinicalTrials.gov API v2:
 
-## Automated email updates (backend scaffold)
-This repo now includes a Supabase backend worker scaffold:
-- Migration: `supabase/migrations/202602160001_trial_update_email_jobs.sql`
-- Edge Function: `supabase/functions/trial-update-worker/index.ts`
-- Supabase config: `supabase/config.toml`
+```text
+https://clinicaltrials.gov/api/v2/studies
+```
 
-### Deploy steps
-1. Install and login to Supabase CLI.
-2. Link project:
-   - `supabase link --project-ref <your-project-ref>`
-3. Run migration:
-   - `supabase db push`
-4. Set function secrets:
-   - `supabase secrets set RESEND_API_KEY=<your_resend_api_key>`
-   - `supabase secrets set EMAIL_FROM="Trial Tracker <updates@yourdomain.com>"`
-5. Deploy function:
-   - `supabase functions deploy trial-update-worker`
-6. Schedule it in Dashboard:
-   - Edge Functions -> `trial-update-worker` -> Schedules
-   - Example cron: `0 */6 * * *` (every 6 hours)
+The app uses query parameters such as `query.cond`, `query.term`, `query.spons`, `query.id`, and `pageSize`.
 
-### Trigger manually (optional)
-- `supabase functions invoke trial-update-worker --no-verify-jwt`
-- For one user:
-  - `supabase functions invoke trial-update-worker --no-verify-jwt --body '{"userId":"<uuid>"}'`
+## Automated Email Updates
+
+The Supabase worker scaffold can check saved trials and email users when status or last-updated data changes.
+
+Included files:
+
+- `supabase/migrations/202602160001_trial_update_email_jobs.sql`
+- `supabase/functions/trial-update-worker/index.ts`
+- `supabase/config.toml`
+
+Deploy flow:
+
+```bash
+supabase link --project-ref <your-project-ref>
+supabase db push
+supabase secrets set RESEND_API_KEY=<your_resend_api_key>
+supabase secrets set EMAIL_FROM="Trial Tracker <updates@yourdomain.com>"
+supabase functions deploy trial-update-worker
+```
+
+Then schedule `trial-update-worker` in the Supabase Dashboard. A typical schedule is every 6 hours:
+
+```text
+0 */6 * * *
+```
+
+Manual trigger:
+
+```bash
+supabase functions invoke trial-update-worker --no-verify-jwt
+```
+
+Manual trigger for one user:
+
+```bash
+supabase functions invoke trial-update-worker --no-verify-jwt --body '{"userId":"<uuid>"}'
+```
