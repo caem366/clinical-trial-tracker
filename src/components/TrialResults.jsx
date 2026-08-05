@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import TrialCard from './TrialCard';
 import './TrialResults.css';
+import { getTrialStatusClassName } from '../utils/statusStyles';
 
 function TrialResults({ trials, onToggleSave, isSaved }) {
   const [selectedTrial, setSelectedTrial] = useState(null);
@@ -10,6 +11,7 @@ function TrialResults({ trials, onToggleSave, isSaved }) {
   }
 
   const closeDetails = () => setSelectedTrial(null);
+  const selectedStatus = selectedTrial?.protocolSection?.statusModule?.overallStatus || 'Status unknown';
 
   return (
     <>
@@ -35,7 +37,10 @@ function TrialResults({ trials, onToggleSave, isSaved }) {
 
             <div className="trial-details-grid">
               <p><strong>NCT ID:</strong> {selectedTrial.protocolSection?.identificationModule?.nctId || 'Unavailable'}</p>
-              <p><strong>Status:</strong> {selectedTrial.protocolSection?.statusModule?.overallStatus || 'Status unknown'}</p>
+              <p>
+                <strong>Status:</strong>{' '}
+                <span className={`status-inline ${getTrialStatusClassName(selectedStatus)}`}>{selectedStatus}</span>
+              </p>
               <p><strong>Sponsor:</strong> {selectedTrial.protocolSection?.sponsorCollaboratorsModule?.leadSponsor?.name || 'Not listed'}</p>
               <p><strong>Phase:</strong> {(selectedTrial.protocolSection?.designModule?.phases || []).join(', ') || 'Not listed'}</p>
               <p><strong>Eligibility:</strong> {selectedTrial.protocolSection?.eligibilityModule?.sex || 'Not listed'}</p>

@@ -11,6 +11,33 @@
   --accent: #1d4ed8;
   --accent-2: #1e293b;
   --pill-bg: #eff6ff;
+  --status-completed-bg: #dcfce7;
+  --status-completed-text: #166534;
+  --status-completed-border: #86efac;
+  --status-terminated-bg: #fee2e2;
+  --status-terminated-text: #991b1b;
+  --status-terminated-border: #fca5a5;
+  --status-withdrawn-bg: #ffedd5;
+  --status-withdrawn-text: #9a3412;
+  --status-withdrawn-border: #fdba74;
+  --status-suspended-bg: #fef3c7;
+  --status-suspended-text: #92400e;
+  --status-suspended-border: #fcd34d;
+  --status-recruiting-bg: #dbeafe;
+  --status-recruiting-text: #1e40af;
+  --status-recruiting-border: #93c5fd;
+  --status-active-bg: #e0f2fe;
+  --status-active-text: #075985;
+  --status-active-border: #7dd3fc;
+  --status-not-yet-bg: #f3e8ff;
+  --status-not-yet-text: #6b21a8;
+  --status-not-yet-border: #d8b4fe;
+  --status-enrolling-bg: #ccfbf1;
+  --status-enrolling-text: #115e59;
+  --status-enrolling-border: #5eead4;
+  --status-unknown-bg: #f1f5f9;
+  --status-unknown-text: #475569;
+  --status-unknown-border: #cbd5e1;
   --shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
 }
 
@@ -27,6 +54,33 @@
   --accent: #60a5fa;
   --accent-2: #93c5fd;
   --pill-bg: #1e293b;
+  --status-completed-bg: rgba(22, 101, 52, 0.28);
+  --status-completed-text: #bbf7d0;
+  --status-completed-border: rgba(134, 239, 172, 0.45);
+  --status-terminated-bg: rgba(153, 27, 27, 0.3);
+  --status-terminated-text: #fecaca;
+  --status-terminated-border: rgba(252, 165, 165, 0.45);
+  --status-withdrawn-bg: rgba(154, 52, 18, 0.28);
+  --status-withdrawn-text: #fed7aa;
+  --status-withdrawn-border: rgba(253, 186, 116, 0.45);
+  --status-suspended-bg: rgba(146, 64, 14, 0.3);
+  --status-suspended-text: #fde68a;
+  --status-suspended-border: rgba(252, 211, 77, 0.45);
+  --status-recruiting-bg: rgba(30, 64, 175, 0.32);
+  --status-recruiting-text: #bfdbfe;
+  --status-recruiting-border: rgba(147, 197, 253, 0.45);
+  --status-active-bg: rgba(7, 89, 133, 0.32);
+  --status-active-text: #bae6fd;
+  --status-active-border: rgba(125, 211, 252, 0.45);
+  --status-not-yet-bg: rgba(107, 33, 168, 0.32);
+  --status-not-yet-text: #e9d5ff;
+  --status-not-yet-border: rgba(216, 180, 254, 0.45);
+  --status-enrolling-bg: rgba(17, 94, 89, 0.32);
+  --status-enrolling-text: #99f6e4;
+  --status-enrolling-border: rgba(94, 234, 212, 0.45);
+  --status-unknown-bg: #1e293b;
+  --status-unknown-text: #cbd5e1;
+  --status-unknown-border: #475569;
   --shadow: 0 12px 28px rgba(2, 6, 23, 0.45);
 }
 

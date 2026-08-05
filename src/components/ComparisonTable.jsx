@@ -1,3 +1,5 @@
+import { getTrialStatusClassName } from '../utils/statusStyles';
+
 const comparisonRows = [
   { key: 'sponsor', label: 'Sponsor' },
   { key: 'phase', label: 'Phase' },
@@ -36,7 +38,13 @@ function ComparisonTable({ trials }) {
               <th scope="row">{row.label}</th>
               {trials.map((trial) => (
                 <td key={`${trial?.nctId || trial?.title}-${row.key}`}>
-                  {formatComparisonValue(trial, row.key)}
+                  {row.key === 'status' ? (
+                    <span className={`status-inline ${getTrialStatusClassName(trial?.status)}`}>
+                      {formatComparisonValue(trial, row.key)}
+                    </span>
+                  ) : (
+                    formatComparisonValue(trial, row.key)
+                  )}
                 </td>
               ))}
             </tr>

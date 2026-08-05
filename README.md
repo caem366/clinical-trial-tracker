@@ -16,6 +16,10 @@ Clinical Trial Tracker, branded in the app as TrialFinder, is a React web app fo
 - Authenticate with Supabase email/password or Google OAuth.
 - Store watchlists in Firebase Firestore when configured, with localStorage fallback.
 
+## In Progress
+
+- Patient Profile + Match Score: structured patient profiles, normalized eligibility fields, and a first-pass scoring utility to rank possible trial fit by condition, age, sex, recruiting status, location, and phase preference.
+
 ## Tech Stack
 
 - React 18 + Vite

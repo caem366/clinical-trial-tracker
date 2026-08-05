@@ -11,6 +11,7 @@ import {
   updateWatchlistTrial
 } from './services/watchlistService';
 import { compareTrialSnapshots, createTrialSnapshot, hasSnapshotChanges } from './utils/trialSnapshot';
+import { getTrialStatusClassName } from './utils/statusStyles';
 import './App.css';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -18,6 +19,34 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
 
 const SEARCH_LIMIT = 6;
+const ENABLE_TEAM_TEST_USER = import.meta.env.DEV;
+const TEAM_TEST_SESSION_KEY = 'ctt_team_test_session';
+const teamTestSession = {
+  user: {
+    id: 'team-test-user',
+    email: 'team-test@trialfinder.local',
+    created_at: '2026-08-04T00:00:00.000Z',
+    user_metadata: {
+      full_name: 'Team Tester'
+    },
+    app_metadata: {
+      provider: 'local-test'
+    }
+  }
+};
+
+function readTeamTestSession() {
+  const storedSession = localStorage.getItem(TEAM_TEST_SESSION_KEY);
+  if (!storedSession) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(storedSession);
+  } catch {
+    return teamTestSession;
+  }
+}
 
 function App() {
   const [session, setSession] = useState(null);
@@ -33,6 +62,7 @@ function App() {
   const [status, setStatus] = useState('Search to see matching trials.');
   const [loading, setLoading] = useState(false);
   const [quickCondition, setQuickCondition] = useState('');
+  
 
   const [savedTrials, setSavedTrials] = useState({});
   const [recentSearches, setRecentSearches] = useState([]);
@@ -47,6 +77,20 @@ function App() {
     email: '',
     password: ''
   });
+
+  const [patientProfile, setPatientProfile] = useState({
+  condition: 'breast cancer',
+  age: 54,
+  sex: 'Female',
+  country: 'United States',
+  city: 'Boston',
+  maxTravelMiles: 100,
+  phasePreference: ['PHASE2', 'PHASE3'],
+  biomarkers: ['HER2 positive'],
+  priorTreatments: ['chemotherapy'],
+  keywords: ['metastatic']
+});
+
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
   const [profileError, setProfileError] = useState('');
@@ -76,6 +120,13 @@ function App() {
   const prefsKey = `ctt_account_prefs_${userId}`;
 
   useEffect(() => {
+    const storedTeamTestSession = readTeamTestSession();
+    if (storedTeamTestSession) {
+      setSession(storedTeamTestSession);
+      setAuthLoading(false);
+      return;
+    }
+
     if (!supabase) {
       setAuthLoading(false);
       return;
@@ -356,6 +407,15 @@ function App() {
     }
   };
 
+  const signInWithTeamTestUser = () => {
+    localStorage.setItem(TEAM_TEST_SESSION_KEY, JSON.stringify(teamTestSession));
+    setSession(teamTestSession);
+    setAuthScreen('landing');
+    setAuthError('');
+    setAuthNotice('');
+    setActiveView('home');
+  };
+
   const signInWithEmail = async (email, password) => {
     if (!supabase) {
       return;
@@ -412,6 +472,16 @@ function App() {
   };
 
   const signOut = async () => {
+    if (session?.user?.id === teamTestSession.user.id) {
+      localStorage.removeItem(TEAM_TEST_SESSION_KEY);
+      setSession(null);
+      setActiveView('home');
+      setAuthScreen('landing');
+      setAuthError('');
+      setAuthNotice('');
+      return;
+    }
+
     if (!supabase) {
       return;
     }
@@ -684,7 +754,7 @@ function App() {
   const updateProfile = async (event) => {
     event.preventDefault();
 
-    if (!supabase || !session?.user) {
+    if (!session?.user) {
       return;
     }
 
@@ -719,6 +789,31 @@ function App() {
     setProfileBusy(true);
     setProfileNotice('');
     setProfileError('');
+
+    if (session.user.id === teamTestSession.user.id) {
+      const nextUser = {
+        ...session.user,
+        email: email || session.user.email,
+        user_metadata: {
+          ...session.user.user_metadata,
+          full_name: fullName
+        }
+      };
+
+      const nextSession = { ...session, user: nextUser };
+      localStorage.setItem(TEAM_TEST_SESSION_KEY, JSON.stringify(nextSession));
+      setSession(nextSession);
+      setProfileForm((previous) => ({ ...previous, password: '' }));
+      setProfileNotice('Team test profile updated locally.');
+      setProfileBusy(false);
+      return;
+    }
+
+    if (!supabase) {
+      setProfileError('Supabase is not configured for profile updates.');
+      setProfileBusy(false);
+      return;
+    }
 
     const { data, error } = await supabase.auth.updateUser(updates);
 
@@ -811,6 +906,7 @@ function App() {
           onEmailLogin={signInWithEmail}
           onEmailRegister={registerWithEmail}
           onGoogle={signInWithGoogle}
+          onTeamTest={ENABLE_TEAM_TEST_USER ? signInWithTeamTestUser : null}
         />
         <AppFooter />
       </>
@@ -913,7 +1009,10 @@ function App() {
                     <div>
                       <p className="saved-title">{trial.title}</p>
                       <p className="saved-meta">
-                        {trial.nctId} · {trial.status}
+                        {trial.nctId}{' '}
+                        <span className={`status-chip ${getTrialStatusClassName(trial.status)}`}>
+                          {trial.status || 'Status unknown'}
+                        </span>
                         {trial.hasUpdate ? (
                           <span className="update-badge">
                             {trial.updateDifferences?.length || 1} update{trial.updateDifferences?.length === 1 ? '' : 's'}
@@ -966,7 +1065,12 @@ function App() {
 
                   <div className="fav-details-grid">
                     <p><strong>NCT ID:</strong> {selectedFavorite.nctId}</p>
-                    <p><strong>Status:</strong> {selectedFavorite.status || 'Unknown'}</p>
+                    <p>
+                      <strong>Status:</strong>{' '}
+                      <span className={`status-inline ${getTrialStatusClassName(selectedFavorite.status)}`}>
+                        {selectedFavorite.status || 'Unknown'}
+                      </span>
+                    </p>
                     <p><strong>Sponsor:</strong> {selectedFavorite.sponsor || 'Not listed'}</p>
                     <p><strong>Phase:</strong> {selectedFavorite.phase || 'Not listed'}</p>
                     <p><strong>Location:</strong> {selectedFavorite.location || 'Not listed'}</p>
@@ -1033,7 +1137,12 @@ function App() {
                       />
                       <span>
                         <strong>{trial.title}</strong>
-                        <small>{trial.nctId} · {trial.status || 'Status unknown'}</small>
+                        <small>
+                          {trial.nctId}{' '}
+                          <span className={`status-inline ${getTrialStatusClassName(trial.status)}`}>
+                            {trial.status || 'Status unknown'}
+                          </span>
+                        </small>
                       </span>
                     </label>
                   );
@@ -1243,7 +1352,8 @@ function AuthAccessPage({
   onSwitchMode,
   onEmailLogin,
   onEmailRegister,
-  onGoogle
+  onGoogle,
+  onTeamTest
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -1334,6 +1444,12 @@ function AuthAccessPage({
         <button type="button" className="google-btn auth-google" onClick={onGoogle} disabled={busy}>
           Continue with Google
         </button>
+
+        {onTeamTest ? (
+          <button type="button" className="team-test-btn" onClick={onTeamTest} disabled={busy}>
+            Use Team Test User
+          </button>
+        ) : null}
 
         <p className="auth-switch-row">
           {isRegister ? 'Already have an account?' : 'New here?'}{' '}

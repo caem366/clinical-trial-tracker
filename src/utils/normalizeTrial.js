@@ -36,11 +36,18 @@ export function normalizeTrial(study) {
 
   const description = protocol?.descriptionModule ?? {};
   const briefSummary = description?.briefSummary ?? description?.detailedDescription ?? '';
+  const eligibility = protocol?.eligibilityModule ?? {};
+  const eligibilityText = eligibility?.eligibilityCriteria ?? '';
+  const minimumAge = eligibility?.minimumAge ?? '';
+  const maximumAge = eligibility?.maximumAge ?? '';
+  const sex = eligibility?.sex ?? '';
+  const interventions = protocol?.armsInterventionsModule?.interventions ?? [];
 
   const rawLocations = protocol?.contactsLocationsModule?.locations;
   const locations = Array.isArray(rawLocations)
     ? rawLocations.map((loc) => ({
         city: String(loc?.city ?? ''),
+        state: String(loc?.state ?? ''),
         country: String(loc?.country ?? '')
       }))
     : [];
@@ -54,6 +61,16 @@ export function normalizeTrial(study) {
     status: String(status),
     phase,
     conditions,
+    conditionTerms: conditions.map((condition) => condition.toLowerCase()),
+    eligibilityText: String(eligibilityText),
+    minimumAge: String(minimumAge),
+    maximumAge: String(maximumAge),
+    sex: String(sex),
+    interventions: interventions.map((intervention) => ({
+      type: String(intervention?.type ?? ''),
+      name: String(intervention?.name ?? ''),
+      description: String(intervention?.description ?? '')
+    })),
     sponsor: String(sponsor),
     briefSummary: String(briefSummary),
     locations,

@@ -1,4 +1,5 @@
 import './TrialCard.css';
+import { getTrialStatusClassName } from '../utils/statusStyles';
 
 function TrialCard({ trial, onToggleSave, isSaved, onOpenDetails }) {
   const protocolSection = trial.protocolSection || {};
@@ -40,7 +41,7 @@ function TrialCard({ trial, onToggleSave, isSaved, onOpenDetails }) {
     >
       <div className="card-head">
         <h3 className="trial-title">{title}</h3>
-        <span className="status-pill">{status}</span>
+        <span className={`status-pill ${getTrialStatusClassName(status)}`}>{status}</span>
       </div>
       <p className="trial-id">NCT ID: {nctId}</p>
       <p className="trial-location">Location: {locationDisplay}</p>

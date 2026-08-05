@@ -5,6 +5,7 @@ import { normalizeTrial } from '../utils/normalizeTrial';
 import { normalizeSponsorName } from '../utils/analytics';
 import { parseTrialSearchQuery } from '../utils/queryParser';
 import { isRecruitingTrial, rankTrials } from '../utils/scoring';
+import { getTrialStatusStyle } from '../utils/statusStyles';
 
 const styles = {
   shell: {
@@ -94,12 +95,23 @@ const styles = {
   },
   pill: {
     display: 'inline-block',
+    border: '1px solid transparent',
     borderRadius: '999px',
     background: '#e2e8f0',
     color: '#475569',
     fontSize: '0.74rem',
     fontWeight: 700,
     padding: '0.2rem 0.5rem'
+  },
+  inlineStatus: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    border: '1px solid transparent',
+    borderRadius: '7px',
+    padding: '0.24rem 0.42rem',
+    fontSize: '0.78rem',
+    fontWeight: 800,
+    lineHeight: 1
   },
   summary: {
     margin: 0,
@@ -476,7 +488,9 @@ function Dashboard({ onToggleSave, isSaved, savedTrials = [] }) {
                 <div style={styles.cardHead}>
                   <h3 style={styles.title}>{trial.title || 'Untitled trial'}</h3>
                   <div style={styles.pillRow}>
-                    <span style={styles.pill}>{trial.status || 'Unknown status'}</span>
+                    <span style={{ ...styles.pill, ...getTrialStatusStyle(trial.status) }}>
+                      {trial.status || 'Unknown status'}
+                    </span>
                     <span style={styles.pill}>{trial.phase || 'No phase'}</span>
                   </div>
                 </div>
@@ -529,7 +543,12 @@ function Dashboard({ onToggleSave, isSaved, savedTrials = [] }) {
 
             <div style={styles.detailGrid}>
               <p style={styles.meta}><strong>NCT ID:</strong> {selectedTrial.nctId || 'Unavailable'}</p>
-              <p style={styles.meta}><strong>Status:</strong> {selectedTrial.status || 'Unknown'}</p>
+              <p style={styles.meta}>
+                <strong>Status:</strong>{' '}
+                <span style={{ ...styles.inlineStatus, ...getTrialStatusStyle(selectedTrial.status) }}>
+                  {selectedTrial.status || 'Unknown'}
+                </span>
+              </p>
               <p style={styles.meta}><strong>Phase:</strong> {selectedTrial.phase || 'Not listed'}</p>
               <p style={styles.meta}><strong>Sponsor:</strong> {selectedTrial.sponsor || 'Not listed'}</p>
               <p style={styles.meta}><strong>First posted:</strong> {selectedTrial.firstPosted || 'Unknown'}</p>

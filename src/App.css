@@ -347,10 +347,107 @@
   width: fit-content;
 }
 
+.team-test-btn {
+  width: fit-content;
+  border: 1px dashed rgba(32, 83, 117, 0.45);
+  border-radius: 999px;
+  background: rgba(32, 83, 117, 0.08);
+  color: var(--secondary-navy);
+  padding: 0.7rem 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.team-test-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 .auth-error {
   color: #b91c1c;
   margin: 0;
   font-size: 0.9rem;
+}
+
+.status-chip,
+.status-inline {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  border: 1px solid var(--status-unknown-border);
+  background: var(--status-unknown-bg);
+  color: var(--status-unknown-text);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.status-chip {
+  border-radius: 999px;
+  padding: 0.32rem 0.58rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.status-inline {
+  border-radius: 7px;
+  padding: 0.24rem 0.42rem;
+  font-size: 0.78rem;
+  vertical-align: middle;
+}
+
+.status-completed {
+  background: var(--status-completed-bg);
+  color: var(--status-completed-text);
+  border-color: var(--status-completed-border);
+}
+
+.status-terminated {
+  background: var(--status-terminated-bg);
+  color: var(--status-terminated-text);
+  border-color: var(--status-terminated-border);
+}
+
+.status-withdrawn {
+  background: var(--status-withdrawn-bg);
+  color: var(--status-withdrawn-text);
+  border-color: var(--status-withdrawn-border);
+}
+
+.status-suspended {
+  background: var(--status-suspended-bg);
+  color: var(--status-suspended-text);
+  border-color: var(--status-suspended-border);
+}
+
+.status-recruiting {
+  background: var(--status-recruiting-bg);
+  color: var(--status-recruiting-text);
+  border-color: var(--status-recruiting-border);
+}
+
+.status-active {
+  background: var(--status-active-bg);
+  color: var(--status-active-text);
+  border-color: var(--status-active-border);
+}
+
+.status-not-yet {
+  background: var(--status-not-yet-bg);
+  color: var(--status-not-yet-text);
+  border-color: var(--status-not-yet-border);
+}
+
+.status-enrolling {
+  background: var(--status-enrolling-bg);
+  color: var(--status-enrolling-text);
+  border-color: var(--status-enrolling-border);
+}
+
+.status-unknown {
+  background: var(--status-unknown-bg);
+  color: var(--status-unknown-text);
+  border-color: var(--status-unknown-border);
 }
 
 .dashboard-grid {
